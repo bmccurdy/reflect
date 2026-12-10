@@ -2575,7 +2575,6 @@ html[data-theme="dark"] .bv-sticky{background:var(--base-black)}
 .bv-steps__tab[aria-selected="true"],
 .bv-steps__tab[data-active]{
   border-color:var(--primary);
-  box-shadow:0 0 0 1px var(--primary);
   background:var(--accent);
   color:var(--primary);
 }
@@ -2607,10 +2606,9 @@ html[data-theme="dark"] .bv-sticky{background:var(--base-black)}
 .bv-steps__n svg{width:14px;height:14px}
 .bv-steps__label{white-space:nowrap}
 .bv-steps__rail{
-  flex:0 0 28px;height:2px;margin:0 4px;
-  background:var(--border);border-radius:1px;
+  flex:0 0 28px;height:0;margin:0 4px;
+  border-top:1px dashed var(--border);
 }
-.bv-steps__rail.is-done{background:var(--primary)}
 .bv-body{min-width:0}
 
 /* intro */
