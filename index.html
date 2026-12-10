@@ -1993,6 +1993,20 @@ html[data-theme="dark"] .patient{
 .p-cta{flex:1;display:flex;flex-direction:column;align-items:stretch;min-width:0}
 .p-cta .p-next,.p-actions > .p-next{align-self:stretch;width:100%}
 .p-back{margin-top:12px;min-height:0;height:auto;padding:0}
+.p-review{
+  list-style:none;margin:24px 0 0;padding:0;
+  border-top:1px solid var(--p-rule);
+}
+.p-review__row{
+  display:flex;align-items:flex-start;justify-content:space-between;gap:16px;
+  padding:14px 0;border-bottom:1px solid var(--p-rule);
+}
+.p-review__text{min-width:0}
+.p-review__q{margin:0;font-size:14px;line-height:20px;color:var(--p-ink-muted)}
+.p-review__a{margin:4px 0 0;font-size:16px;line-height:24px;font-weight:600;overflow-wrap:anywhere}
+.p-review__a.is-skipped{font-weight:400;font-style:italic;color:var(--p-ink-muted)}
+.p-review__edit{flex:none;min-height:0;height:auto;padding:0;margin-top:2px}
+.p-cancel{display:flex;width:100%;justify-content:center;margin-top:16px;color:var(--p-ink-muted)}
 .p-fieldset{border:0;padding:0;margin:16px 0 0}
 .patient .fw-select__trigger{
   min-height:48px;height:48px;padding:0 40px 0 12px;
@@ -2492,8 +2506,7 @@ html[data-theme="dark"] .patient{
 }
 
 /* password gate — hobby fallback; not a substitute for Deployment Protection */
-body.is-locked #root,
-body.is-locked #reflect-demo-feedback{display:none}
+body.is-locked #root{display:none}
 body:not(.is-locked) #gate{display:none}
 .gate{
   min-height:100vh;display:grid;place-items:center;padding:24px;
@@ -2766,44 +2779,9 @@ html[data-theme="dark"] .bv-sticky{background:var(--base-black)}
 }
 </style>
 </head>
-<body class="is-locked">
-<div id="gate" class="gate" role="dialog" aria-modal="true" aria-labelledby="gate-title">
-    <form class="gate-card" id="gate-form">
-    <div class="gate-brand">
-      <img src="logo.png" width="32" height="32" alt="">
-      <p class="gate-kicker">FirstWatch · Reflect</p>
-    </div>
-    <h1 class="t-h4 gate-title" id="gate-title">Please enter your password</h1>
-    <label class="t-subtle gate-label" for="gate-pass">Password</label>
-    <input class="fw-input" id="gate-pass" type="password" autocomplete="current-password" required>
-    <button class="fw-btn fw-btn--primary gate-submit" type="submit">Continue</button>
-    <p class="gate-err" id="gate-err" role="alert"></p>
-  </form>
-</div>
+<body>
+<!-- Prototype password gate removed. Authentication is provided by the host app in production. -->
 <div id="root"></div>
-<script>
-const GATE_KEY = "reflect-gate";
-const GATE_HASH = "8c04d88f20cf01cb9d8e48dc75ef6e1d36d810d2b74dbe690603f9cefe370c6e";
-async function gateHash(s){
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
-  return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join("");
-}
-function unlockGate(){
-  document.body.classList.remove("is-locked");
-  const gate = document.getElementById("gate");
-  if(gate) gate.remove();
-}
-if(sessionStorage.getItem(GATE_KEY)==="ok") unlockGate();
-document.getElementById("gate-form").addEventListener("submit", async e=>{
-  e.preventDefault();
-  const err = document.getElementById("gate-err");
-  err.textContent = "";
-  const ok = await gateHash(document.getElementById("gate-pass").value) === GATE_HASH;
-  if(!ok){ err.textContent = "That password doesn't match."; return; }
-  sessionStorage.setItem(GATE_KEY, "ok");
-  unlockGate();
-});
-</script>
 <script>
 /* ============================================================
    1. MOCK DATA — seeded, deterministic. No PHI. All synthetic.
@@ -7438,6 +7416,16 @@ const P_UI = {
     back:"Back",
     skip:"Skip",
     send:"Send my answers",
+    review:"Review my answers",
+    backToReview:"Back to summary",
+    reviewTitle:"Thank you. Here's what you told us.",
+    reviewBody:"Look it over before you send it. Nothing goes to {agency} until you tap Send.",
+    change:"Change",
+    skipped:"Skipped",
+    cancel:"Cancel and don't send",
+    cancelTitle:"Your answers weren't sent.",
+    cancelBody:"Nothing was shared with {agency}. If you change your mind, the link in your message stays open for 14 days.",
+    startOver:"Start over",
     thanksTitle:"Thank you — that's genuinely useful.",
     thanksBody:"Someone at {agency} will read this. You don't need to do anything else.",
     thanksLow:"You told us something went wrong. A supervisor will see this today and may call you if you left a number. We can't promise a particular outcome, but this doesn't disappear into a spreadsheet — a person reads it.",
@@ -7467,6 +7455,16 @@ const P_UI = {
     back:"Atrás",
     skip:"Saltar",
     send:"Enviar mis respuestas",
+    review:"Revisar mis respuestas",
+    backToReview:"Volver al resumen",
+    reviewTitle:"Gracias. Esto es lo que nos dijo.",
+    reviewBody:"Revíselo antes de enviarlo. Nada llega a {agency} hasta que toque Enviar.",
+    change:"Cambiar",
+    skipped:"Omitida",
+    cancel:"Cancelar y no enviar",
+    cancelTitle:"Sus respuestas no se enviaron.",
+    cancelBody:"No se compartió nada con {agency}. Si cambia de opinión, el enlace de su mensaje sigue abierto 14 días.",
+    startOver:"Empezar de nuevo",
     thanksTitle:"Gracias — eso es de mucha ayuda.",
     thanksBody:"Alguien en {agency} leerá esto. No necesita hacer nada más.",
     thanksLow:"Nos dijo que algo salió mal. Un supervisor lo verá hoy y puede llamarlo si dejó un número. No prometemos un resultado particular, pero esto no desaparece en una hoja de cálculo — una persona lo lee.",
@@ -7790,7 +7788,62 @@ function viewPatient(){
     </div></div>`;
   }
 
-  /* done */
+  /* cancelled */
+  if(S.phase==="cancelled"){
+    return `<div class="patient" lang="${esc(pLocale())}"><div class="p-wrap">
+      ${pDemoBar()}
+      ${pLangSwitch()}
+      ${pViewTag()}
+        <div class="p-card p-done">
+          <h1 class="t-h2">${esc(pT("cancelTitle"))}</h1>
+          <p class="t-body dim mt16">${esc(pT("cancelBody",{agency}))}</p>
+          <div class="p-actions">
+            <div class="p-cta">
+              <button type="button" class="fw-btn fw-btn--outline fw-btn--lg p-next" onclick="pRestart()">${esc(pT("startOver"))}</button>
+            </div>
+          </div>
+        </div>
+        <p class="p-foot">${esc(pT("closePage"))}</p>
+      </div>
+    </div></div>`;
+  }
+
+  /* review */
+  if(S.step >= total && S.phase!=="sent"){
+    return `<div class="patient" lang="${esc(pLocale())}"><div class="p-wrap">
+      ${pDemoBar()}
+      ${pLangSwitch()}
+      ${pViewTag()}
+        <div class="p-card">
+          <h1 class="t-h2">${esc(pT("reviewTitle"))}</h1>
+          <p class="t-body dim mt16">${esc(pT("reviewBody",{agency}))}</p>
+          <ol class="p-review">
+            ${qs.map((q,i)=>{
+              const a = pAnswerLabel(q, S.answers[q.id]);
+              return `<li class="p-review__row">
+                <div class="p-review__text">
+                  <p class="p-review__q">${esc(pTx(q.text))}</p>
+                  <p class="p-review__a${a?"":" is-skipped"}">${esc(a || pT("skipped"))}</p>
+                </div>
+                <button type="button" class="fw-btn fw-btn--link p-review__edit" onclick="pEdit(${i})"
+                  aria-label="${esc(pT("change"))}: ${esc(pTx(q.text))}">${esc(pT("change"))}</button>
+              </li>`;
+            }).join("")}
+          </ol>
+          <div class="p-actions">
+            <div class="p-cta">
+              <button type="button" class="fw-btn fw-btn--primary fw-btn--lg p-next" onclick="pSubmit()">${esc(pT("send"))}</button>
+              <button type="button" class="fw-btn fw-btn--link p-back" onclick="pBack()">${esc(pT("back"))}</button>
+            </div>
+          </div>
+          <button type="button" class="fw-btn fw-btn--ghost p-cancel" onclick="pCancel()">${esc(pT("cancel"))}</button>
+        </div>
+        <div class="p-lock">${I.lock(12)} ${esc(pT("private",{agency}))}</div>
+      </div>
+    </div></div>`;
+  }
+
+  /* sent */
   if(S.step >= total){
     const low = Object.entries(S.answers).some(([k,v])=>{
       if(k==="q1") return v==="Poor" || v==="Unacceptable";
@@ -7834,7 +7887,7 @@ function viewPatient(){
         <div class="p-actions">
           <div class="p-cta">
             <button class="fw-btn fw-btn--primary fw-btn--lg p-next" ${q.required&&!answered?"disabled":""} onclick="${S.step===total-1?"pFinish()":"pNext()"}">
-              ${esc(S.step===total-1 ? pT("send") : pT("next"))}</button>
+              ${esc(S.reviewing ? pT("backToReview") : S.step===total-1 ? pT("review") : pT("next"))}</button>
             ${S.step>0?`<button class="fw-btn fw-btn--link p-back" onclick="pBack()">${esc(pT("back"))}</button>`:""}
           </div>
           ${q.required?"":`<button class="fw-btn fw-btn--ghost" onclick="pSkip()">${esc(pT("skip"))}</button>`}
@@ -9589,15 +9642,47 @@ function pAnswer(id,v,el){
 }
 function pText(id,v){ state.survey.answers[id] = v;
   const c = document.querySelector(".p-count"); if(c) c.textContent = pT("charCount",{n:v.length}); }
-function pNext(){ pTurn("fwd", ()=>{ state.survey.step++; }); }
-function pSkip(){ pTurn("fwd", ()=>{ state.survey.step++; }); }
+function pAdvance(){
+  const S = state.survey;
+  if(S.reviewing){
+    S.reviewing = false;
+    S.step = qList().length;
+    return;
+  }
+  S.step++;
+}
+function pNext(){ pTurn("fwd", pAdvance); }
+function pSkip(){ pTurn("fwd", pAdvance); }
 function pBack(){
   pTurn("back", ()=>{
     const min = surveyIntroOn(currentSurvey()) ? -1 : 0;
+    state.survey.reviewing = false;
     state.survey.step = Math.max(min, state.survey.step-1);
   });
 }
-function pFinish(){ pTurn("fwd", ()=>{ state.survey.step = qList().length; }); }
+function pFinish(){ pTurn("fwd", ()=>{ state.survey.reviewing = false; state.survey.step = qList().length; }); }
+function pEdit(idx){ pTurn("back", ()=>{ state.survey.reviewing = true; state.survey.step = idx; }); }
+function pSubmit(){ pTurn("fwd", ()=>{ state.survey.phase = "sent"; }); }
+function pCancel(){ pTurn("fwd", ()=>{ state.survey.phase = "cancelled"; }); }
+function pRestart(){
+  pTurn("back", ()=>{
+    const S = state.survey;
+    S.answers = {};
+    S.phase = null;
+    S.reviewing = false;
+    S.step = surveyIntroOn(currentSurvey()) ? -1 : 0;
+  });
+}
+function pAnswerLabel(q, v){
+  if(v===undefined || v===null || String(v).trim()==="") return "";
+  if(q.type==="yesno") return v==="Yes" ? pT("yes") : v==="No" ? pT("no") : String(v);
+  if(q.type==="scale"){
+    const raw = q.labels && q.labels[Number(v)-1];
+    return raw ? `${v} · ${pTo(raw)}` : String(v);
+  }
+  if(q.type==="choice") return pTo(v);
+  return String(v).trim();
+}
 function scrollPageTop(){
   const stage = document.querySelector(".preview-stage");
   if(stage){
@@ -9815,9 +9900,5 @@ state.survey.step = -1;
 render();
 scrollPageTop();
 </script>
-<!-- Demo feedback: delete this tag to turn it off. Hide for a session with ?feedback=off -->
-<script src="demo-feedback.js"
-  data-key="7346157c-7e68-44b2-b76d-556d1e1f76e9"
-  defer></script>
 </body>
 </html>
