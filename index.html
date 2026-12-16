@@ -3393,7 +3393,6 @@ const state = {
   deleteSurvey:null,
   archiveSurvey:null,
   surveysArchivedOpen:false,
-  stopSurvey:null,
   startSurvey:null,
   renameSurvey:null,
   editQuestion:null,
@@ -3573,7 +3572,6 @@ function shell(body){
   ${state.openTrigger?triggerDrawer(state.openTrigger):""}
   ${state.deleteSurvey?deleteConfirm(state.deleteSurvey):""}
   ${state.archiveSurvey?archiveConfirm(state.archiveSurvey):""}
-  ${state.stopSurvey?stopSurveyDialog(state.stopSurvey):""}
   ${state.startSurvey?startSurveyDialog(state.startSurvey):""}
   ${state.renameSurvey?renameDialog(state.renameSurvey):""}
   ${state.editQuestion?editQuestionDialog(state.editQuestion):""}
@@ -6362,55 +6360,6 @@ function setSurveyScheduleDate(id, field, value){
   s.updated = NOW;
   render();
 }
-function askStopSurvey(id){
-  const s = state.surveys.find(x=>x.id===id);
-  if(!s || s.status!=="Live") return;
-  state.surveyMenu = null;
-  state.stopSurvey = id;
-  render();
-}
-function closeStopSurvey(){ state.stopSurvey = null; render(); }
-function stopSurveyDialog(id){
-  const s = state.surveys.find(x=>x.id===id);
-  if(!s) return "";
-  const trig = findTriggerDef(s.triggerId);
-  return `
-  <div class="scrim" style="z-index:54"></div>
-  <div class="dialog-wrap" onclick="closeStopSurvey()">
-    <div class="dialog dialog--stop" role="dialog" aria-modal="true" aria-labelledby="stop-title"
-      onclick="event.stopPropagation()">
-      <h2 class="t-h4" id="stop-title">Stop “${esc(s.name)}”?</h2>
-      <p class="t-body dim mt8">Stops invitations for this version and releases ${trig?esc(formatTriggerLabel(trig)):"its trigger"} so another draft can use it. Existing responses stay on this version.</p>
-      <div class="dialog-actions dialog-actions--split">
-        <button type="button" class="fw-btn fw-btn--ghost" onclick="closeStopSurvey()">Keep collecting</button>
-        <div class="dialog-actions__end">
-          <button type="button" class="fw-btn fw-btn--outline" onclick="confirmStopSurvey(false)">${I.octagon(16)} Stop only</button>
-          <button type="button" class="fw-btn fw-btn--primary" onclick="confirmStopSurvey(true)">${I.copy(16)} Stop &amp; duplicate</button>
-        </div>
-      </div>
-    </div>
-  </div>`;
-}
-function confirmStopSurvey(andClone){
-  const id = state.stopSurvey;
-  if(!id) return;
-  const s = state.surveys.find(x=>x.id===id);
-  if(!s || s.status!=="Live"){ closeStopSurvey(); return; }
-  const freedTrigger = releaseSurveyTrigger(s);
-  s.status = "Stopped";
-  s.stoppedAt = new Date();
-  s.updated = NOW;
-  state.stopSurvey = null;
-  if(andClone){
-    const nid = duplicateAndEdit(id, { silent:true, claimTrigger:freedTrigger });
-    toast("Stopped. Draft opened with the freed trigger.", true);
-    if(nid) go("#/surveys/"+nid);
-    else render();
-    return;
-  }
-  toast("Survey stopped. Trigger freed for a new draft.", true);
-  render();
-}
 function restartSurveyBlock(s){
   if(!s || s.status!=="Stopped") return { message:"This survey isn’t stopped." };
   const trigId = surveyPriorTriggerId(s);
@@ -6717,7 +6666,7 @@ function viewSurveys(){
         ${testSmsBtn}
         ${previewBtn}
         ${s.status==="Live"
-          ? `<button class="fw-btn fw-btn--outline" onclick="askStopSurvey('${s.id}')">${I.octagon(16)} Stop survey</button>
+          ? `<button class="fw-btn fw-btn--outline" onclick="askArchiveSurvey('${s.id}')">${I.archive(16)} Archive survey</button>
              <button class="fw-btn fw-btn--primary" onclick="duplicateAndEdit('${s.id}')">${I.copy(16)} Duplicate &amp; edit</button>`
           : s.status==="Stopped"
           ? `<button class="fw-btn fw-btn--outline" onclick="duplicateAndEdit('${s.id}')">${I.copy(16)} Duplicate &amp; edit</button>
@@ -8730,10 +8679,9 @@ function surveyRowMenu(s){
       ${locked?"":`<button type="button" role="menuitem" onclick="askRenameSurvey('${s.id}')">${I.pencil(16)} Rename</button>`}
       ${surveyDisplayTriggerId(s)?`<button type="button" role="menuitem" onclick="event.preventDefault()">${I.externalLink(16)} View trigger</button>`:""}
       ${s.status!=="Draft"?`<button type="button" role="menuitem" onclick="go('#/surveys/${s.id}/responses')">${I.inbox(16)} View responses</button>`:""}
-      ${s.status==="Live"?`<button type="button" role="menuitem" onclick="askStopSurvey('${s.id}')">${I.octagon(16)} Stop survey</button>`:""}
       ${s.status==="Stopped"?`<button type="button" role="menuitem" onclick="askStartSurvey('${s.id}')">${I.play(16)} Start survey</button>`:""}
       <button type="button" role="menuitem" onclick="duplicateAndEdit('${s.id}')">${I.copy(16)} Duplicate &amp; edit</button>
-      ${s.status!=="Live"?`<button type="button" role="menuitem" onclick="askArchiveSurvey('${s.id}')">${I.archive(16)} Archive</button>`:""}
+      <button type="button" role="menuitem" onclick="askArchiveSurvey('${s.id}')">${I.archive(16)} Archive survey</button>
       ${s.status==="Draft"?`<button type="button" role="menuitem" class="danger" onclick="askDeleteSurvey('${s.id}')">${I.trash(16)} Discard draft</button>`:""}
     </div>`:""}
   </div>`;
@@ -9363,8 +9311,7 @@ function archiveConfirm(id){
 }
 function askArchiveSurvey(id){
   const s = state.surveys.find(x=>x.id===id);
-  /* Live surveys can't be archived. Stop them first. */
-  if(!s || isSurveyArchived(s) || s.status==="Live") return;
+  if(!s || isSurveyArchived(s)) return;
   state.surveyMenu = null;
   state.archiveSurvey = id;
   render();
@@ -9375,10 +9322,13 @@ function confirmArchiveSurvey(){
   if(!id) return;
   const s = state.surveys.find(x=>x.id===id);
   state.archiveSurvey = null;
-  if(!s || isSurveyArchived(s) || s.status==="Live"){ render(); return; }
+  if(!s || isSurveyArchived(s)){ render(); return; }
   const snap = { status:s.status, triggerId:s.triggerId, priorTriggerId:s.priorTriggerId,
     stoppedAt:s.stoppedAt, updated:s.updated };
-  if(s.status==="Draft"){
+  if(s.status==="Live"){
+    releaseSurveyTrigger(s);
+    s.stoppedAt = s.stoppedAt || NOW;
+  } else if(s.status==="Draft"){
     /* A draft can hold a trigger. Archived surveys never do. Remember it for Restore. */
     s.archivedTriggerId = surveyActiveTriggerId(s);
     s.triggerId = null;
@@ -9661,7 +9611,6 @@ window.addEventListener("hashchange", ()=>{
   }
   state.deleteSurvey = null;
   state.archiveSurvey = null;
-  state.stopSurvey = null;
   state.startSurvey = null;
   state.renameSurvey = null;
   state.editIntro = null;
@@ -9716,7 +9665,6 @@ window.addEventListener("keydown", e=>{
   if(state.surveyMenu){ closeSurveyMenu(); return; }
   if(state.deleteSurvey){ closeDeleteSurvey(); return; }
   if(state.archiveSurvey){ closeArchiveSurvey(); return; }
-  if(state.stopSurvey){ closeStopSurvey(); return; }
   if(state.startSurvey){ closeStartSurvey(); return; }
   if(state.openResponse || state.openAlert){ closeCase(); return; }
   if(state.openTrigger){ closeTrigger(); return; }
