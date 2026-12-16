@@ -1651,17 +1651,6 @@ button.num-link{
   .schedule-fields--2,
   .publish-setup .schedule-fields--2{grid-template-columns:minmax(0,12.5rem)}
 }
-.schedule-duration-select .fw-select__trigger{
-  height:40px;padding:0 36px 0 12px;font-size:14px;line-height:20px;
-}
-.schedule-duration-select .fw-select__chevron{
-  color:var(--muted-foreground);
-  transition:transform var(--dur-micro) var(--ease-out);
-}
-.schedule-duration-select.is-open .fw-select__chevron{
-  transform:translateY(-50%) rotate(180deg);
-}
-.schedule-duration-select .fw-select__menu{z-index:40}
 .schedule-fields input[type="date"].fw-input{
   height:40px;min-height:40px;padding:0 12px;font-size:14px;line-height:20px;
   color:var(--foreground);background:var(--card);
@@ -2578,6 +2567,10 @@ html[data-theme="dark"] .bv-sticky{background:var(--base-black)}
   background:var(--accent);
   color:var(--primary);
 }
+html[data-theme="dark"] .bv-steps__tab[aria-selected="true"],
+html[data-theme="dark"] .bv-steps__tab[data-active]{
+  color:var(--base-white);
+}
 .bv-steps__tab:disabled,
 .bv-steps__tab[aria-disabled="true"]{
   opacity:.55;cursor:not-allowed;
@@ -2863,37 +2856,37 @@ const SURVEYS = [
   { id:"sv_post", name:"Post-transport experience", status:"Live", triggerId:"43063",
     familyId:"sv_post", version:1, clonedFromId:null,
     description:"Follow-up after transport to a hospital or facility.",
-    schedule:{ mode:"ongoing", durationDays:30, startAt:null, endAt:null },
+    schedule:{ mode:"ongoing", startAt:null, endAt:null },
     publishedAt:daysAgo(75), endsAt:null, stoppedAt:null,
     questions:7, responses:7, rate:31, sent:23, updated:mins(1440) },
   { id:"sv_notrans", name:"Refused transport follow-up", status:"Live", triggerId:"78396",
     familyId:"sv_notrans", version:1, clonedFromId:null,
     description:"Check-in when a patient declines transport.",
-    schedule:{ mode:"duration", durationDays:90, startAt:null, endAt:null },
+    schedule:{ mode:"range", startAt:daysAgo(75), endAt:new Date("2026-03-15T00:00:00") },
     publishedAt:daysAgo(75), endsAt:new Date("2026-03-15T00:00:00"), stoppedAt:null,
     questions:4, responses:19, rate:22, sent:86, updated:mins(11400) },
   { id:"sv_q3", name:"Q3 community perception", status:"Draft", triggerId:null,
     familyId:"sv_q3", version:1, clonedFromId:null,
     description:"",
-    schedule:{ mode:"ongoing", durationDays:30, startAt:null, endAt:null },
+    schedule:{ mode:"ongoing", startAt:null, endAt:null },
     publishedAt:null, endsAt:null, stoppedAt:null,
     questions:9, responses:0, rate:0, sent:0, updated:mins(220) },
   { id:"sv_h1pilot", name:"H1 post-transport pilot", status:"Archived", prevStatus:"Completed", triggerId:null, priorTriggerId:"8878",
     familyId:"sv_h1pilot", version:1, clonedFromId:null,
     description:"First-half pilot. Kept for H1 vs. H2 reporting.",
-    schedule:{ mode:"duration", durationDays:90, startAt:null, endAt:null },
+    schedule:{ mode:"range", startAt:daysAgo(220), endAt:daysAgo(130) },
     publishedAt:daysAgo(220), endsAt:daysAgo(130), stoppedAt:daysAgo(130), archivedAt:daysAgo(45),
     questions:7, responses:3, rate:27, sent:11, updated:daysAgo(45) },
   { id:"sv_storm", name:"Winter storm check-in", status:"Archived", prevStatus:"Stopped", triggerId:null, priorTriggerId:"8825",
     familyId:"sv_storm", version:1, clonedFromId:null,
     description:"",
-    schedule:{ mode:"ongoing", durationDays:30, startAt:null, endAt:null },
+    schedule:{ mode:"ongoing", startAt:null, endAt:null },
     publishedAt:daysAgo(60), endsAt:null, stoppedAt:daysAgo(28), archivedAt:daysAgo(20),
     questions:4, responses:2, rate:18, sent:11, updated:daysAgo(20) }
 ];
 
 function defaultSchedule(){
-  return { mode:"ongoing", durationDays:30, startAt:null, endAt:null };
+  return { mode:"ongoing", startAt:null, endAt:null };
 }
 function normalizeSurvey(s){
   const out = { ...s };
@@ -2907,6 +2900,17 @@ function normalizeSurvey(s){
   if(out.schedule.endAt && !(out.schedule.endAt instanceof Date)){
     out.schedule.endAt = new Date(out.schedule.endAt);
   }
+  /* Migrate removed "duration" mode onto Ongoing or Date range. */
+  if(out.schedule.mode==="duration"){
+    if(out.endsAt || out.schedule.endAt){
+      out.schedule.mode = "range";
+      out.schedule.endAt = out.schedule.endAt || out.endsAt;
+      out.schedule.startAt = out.schedule.startAt || out.publishedAt || null;
+    } else {
+      out.schedule.mode = "ongoing";
+    }
+  }
+  delete out.schedule.durationDays;
   if(out.publishedAt && !(out.publishedAt instanceof Date)) out.publishedAt = new Date(out.publishedAt);
   if(out.endsAt && !(out.endsAt instanceof Date)) out.endsAt = new Date(out.endsAt);
   if(out.stoppedAt && !(out.stoppedAt instanceof Date)) out.stoppedAt = new Date(out.stoppedAt);
@@ -2935,7 +2939,6 @@ function surveyPageChanged(s){
   if(s.triggerId) return true;
   const sch = s.schedule || defaultSchedule();
   if(sch.mode !== "ongoing") return true;
-  if(Number(sch.durationDays) !== 30) return true;
   if(sch.startAt || sch.endAt) return true;
   if(String(s.introTitle||"").trim() || String(s.introBody||"").trim()) return true;
   if(String(s.description||"").trim()) return true;
@@ -2961,19 +2964,13 @@ function isSurveyCollecting(s){
 function cloneSchedule(src){
   const base = { ...defaultSchedule(), ...(src||{}) };
   return {
-    mode: base.mode==="range"||base.mode==="duration" ? base.mode : "ongoing",
-    durationDays: Math.max(1, Number(base.durationDays)||30),
+    mode: base.mode==="range" ? "range" : "ongoing",
     startAt: base.startAt ? new Date(base.startAt) : null,
     endAt: base.endAt ? new Date(base.endAt) : null
   };
 }
 function resolveEndsAt(schedule, publishedAt){
   if(!schedule || schedule.mode==="ongoing") return null;
-  if(schedule.mode==="duration"){
-    const days = Math.max(1, Number(schedule.durationDays)||30);
-    const start = publishedAt instanceof Date ? publishedAt : NOW;
-    return new Date(start.getTime() + days*86400000);
-  }
   if(schedule.mode==="range"){
     return schedule.endAt ? new Date(schedule.endAt) : null;
   }
@@ -3016,7 +3013,6 @@ function formatScheduleSummary(s){
     return s.archivedAt ? `Archived ${day(s.archivedAt)}` : "Archived";
   }
   if(sch.mode==="ongoing") return "Ongoing when published";
-  if(sch.mode==="duration") return `${sch.durationDays||30} days after publish`;
   if(sch.mode==="range"){
     const a = sch.startAt ? day(sch.startAt) : "Publish date";
     const b = sch.endAt ? day(sch.endAt) : "—";
@@ -3390,8 +3386,6 @@ const state = {
   triggerSelectActive:0,
   triggerSelectQuery:"",
   triggerSelectShowUsed:false,
-  scheduleDurationOpen:false,
-  scheduleDurationActive:0,
   responseLimit:11,
   selectedResponses:{},
   drawerKey:null,
@@ -5969,15 +5963,10 @@ function scheduleSetupFields(s){
   const sch = s.schedule || defaultSchedule();
   return `
     <div class="seg" role="group" aria-label="Schedule mode">
-      ${[["ongoing","Ongoing"],["duration","For a period"],["range","Date range"]].map(([k,l])=>`
+      ${[["ongoing","Ongoing"],["range","Date range"]].map(([k,l])=>`
         <button type="button" aria-pressed="${sch.mode===k}" onclick="setSurveyScheduleMode('${s.id}','${k}')">${l}</button>
       `).join("")}
     </div>
-    ${sch.mode==="duration"?`
-    <div class="schedule-fields">
-      ${scheduleDurationSelect(s)}
-      <p class="t-detail dim">Ends ${Number(sch.durationDays)||30} days after publish.</p>
-    </div>`:""}
     ${sch.mode==="range"?`
     <div class="schedule-fields schedule-fields--2">
       <div class="fw-field">
@@ -6070,110 +6059,6 @@ function triggerAssocCard(s){
     </div>
     ${triggerAssocWell(s)}
   </div>`;
-}
-function scheduleDurationOptions(sch){
-  const days = Math.max(1, Number(sch.durationDays)||30);
-  const presets = [14,30,90];
-  const rows = presets.map(d=>({ value:String(d), label:`${d} days`, days:d }));
-  if(!presets.includes(days)){
-    rows.push({ value:String(days), label:`${days} days`, days });
-  }
-  return rows;
-}
-function scheduleDurationSelect(s){
-  const sch = s.schedule || defaultSchedule();
-  const open = !!state.scheduleDurationOpen;
-  const rows = scheduleDurationOptions(sch);
-  const days = Math.max(1, Number(sch.durationDays)||30);
-  const selectedIdx = Math.max(0, rows.findIndex(r=>Number(r.days)===days));
-  const active = Math.min(rows.length-1, Math.max(0, state.scheduleDurationActive|0));
-  const shown = rows[selectedIdx] ? rows[selectedIdx].label : `${days} days`;
-  return `<div class="fw-field">
-    <label class="fw-label" id="sched-duration-label" for="sched-duration-trigger">Run for</label>
-    <div class="fw-select schedule-duration-select${open?" is-open":""}">
-      <button type="button" class="fw-select__trigger" id="sched-duration-trigger"
-        aria-haspopup="listbox" aria-expanded="${open}"
-        aria-labelledby="sched-duration-label sched-duration-trigger"
-        aria-controls="sched-duration-list"
-        ${open?`aria-activedescendant="sched-duration-opt-${active}"`:""}
-        onclick="scheduleDurationToggle(event)"
-        onkeydown="scheduleDurationKey(event)">${esc(shown)}</button>
-      <span class="fw-select__chevron" aria-hidden="true">${I.down(16)}</span>
-      ${open?`<div class="fw-select__menu" id="sched-duration-list" role="listbox" aria-labelledby="sched-duration-label">
-        ${rows.map((r,i)=>{
-          const on = Number(r.days)===days;
-          return `<div class="fw-select__opt" role="option" id="sched-duration-opt-${i}"
-            aria-selected="${on}"${i===active?" data-active":""}
-            onmousedown="event.preventDefault()"
-            onclick="scheduleDurationPick('${esc(r.value)}')">${esc(r.label)}${on?I.check(16):""}</div>`;
-        }).join("")}
-      </div>`:""}
-    </div>
-  </div>`;
-}
-function scheduleDurationPaint(focus){
-  const wrap = document.querySelector(".schedule-duration-select");
-  if(!wrap) return;
-  const s = currentSurvey();
-  if(!s) return;
-  const field = wrap.closest(".fw-field");
-  const host = field || wrap;
-  const tpl = document.createElement("template");
-  tpl.innerHTML = scheduleDurationSelect(s).trim();
-  host.replaceWith(tpl.content.firstElementChild);
-  if(focus!==false) document.getElementById("sched-duration-trigger")?.focus();
-  if(state.scheduleDurationOpen){
-    document.querySelector("#sched-duration-list .fw-select__opt[data-active]")?.scrollIntoView({block:"nearest"});
-  }
-}
-function scheduleDurationToggle(e){
-  if(e){ e.preventDefault(); e.stopPropagation(); }
-  if(isSurveyLocked(currentSurvey())) return;
-  state.scheduleDurationOpen = !state.scheduleDurationOpen;
-  if(state.scheduleDurationOpen){
-    const s = currentSurvey();
-    const sch = s?.schedule || defaultSchedule();
-    const rows = scheduleDurationOptions(sch);
-    const days = Math.max(1, Number(sch.durationDays)||30);
-    const idx = rows.findIndex(r=>Number(r.days)===days);
-    state.scheduleDurationActive = idx>=0 ? idx : 0;
-  }
-  scheduleDurationPaint();
-}
-function scheduleDurationPick(value){
-  state.scheduleDurationOpen = false;
-  const s = currentSurvey();
-  if(!s) return;
-  setSurveyDurationDays(s.id, value);
-}
-function scheduleDurationKey(e){
-  const open = !!state.scheduleDurationOpen;
-  const s = currentSurvey();
-  const rows = scheduleDurationOptions(s?.schedule || defaultSchedule());
-  const n = rows.length;
-  if(e.key==="Escape"){
-    if(open){ e.preventDefault(); state.scheduleDurationOpen = false; scheduleDurationPaint(); }
-    return;
-  }
-  if(e.key==="ArrowDown" || e.key==="ArrowUp"){
-    e.preventDefault();
-    if(!open){ scheduleDurationToggle(e); return; }
-    const delta = e.key==="ArrowDown" ? 1 : -1;
-    state.scheduleDurationActive = (state.scheduleDurationActive + delta + n) % n;
-    scheduleDurationPaint();
-    return;
-  }
-  if(e.key==="Home" || e.key==="End"){
-    if(!open) return;
-    e.preventDefault();
-    state.scheduleDurationActive = e.key==="Home" ? 0 : n-1;
-    scheduleDurationPaint();
-    return;
-  }
-  if((e.key==="Enter" || e.key===" ") && open){
-    e.preventDefault();
-    scheduleDurationPick(rows[state.scheduleDurationActive].value);
-  }
 }
 function surveyLockBanner(s){
   if(!isSurveyLocked(s)) return "";
@@ -6431,10 +6316,6 @@ function publishSurvey(id){
     return;
   }
   const sch = s.schedule || defaultSchedule();
-  if(sch.mode==="duration" && !(Number(sch.durationDays)>0)){
-    toast("Enter how many days this survey should run.");
-    return;
-  }
   if(sch.mode==="range"){
     if(!sch.endAt){
       toast("Choose an end date before publishing.");
@@ -6462,20 +6343,10 @@ function setSurveyScheduleMode(id, mode){
   const s = state.surveys.find(x=>x.id===id);
   if(!s || isSurveyLocked(s)) return;
   if(!s.schedule) s.schedule = defaultSchedule();
-  s.schedule.mode = mode==="duration"||mode==="range" ? mode : "ongoing";
+  s.schedule.mode = mode==="range" ? "range" : "ongoing";
   if(s.schedule.mode==="range" && !s.schedule.startAt){
     s.schedule.startAt = localToday();
   }
-  s.updated = NOW;
-  state.scheduleDurationOpen = false;
-  render();
-}
-function setSurveyDurationDays(id, value){
-  const s = state.surveys.find(x=>x.id===id);
-  if(!s || isSurveyLocked(s)) return;
-  if(!s.schedule) s.schedule = defaultSchedule();
-  state.scheduleDurationOpen = false;
-  s.schedule.durationDays = Math.max(1, parseInt(value,10)||30);
   s.updated = NOW;
   render();
 }
@@ -6568,11 +6439,9 @@ function startSurveyDialog(id){
   const block = restartSurveyBlock(s);
   const trig = findTriggerDef(surveyPriorTriggerId(s));
   const sch = s.schedule || defaultSchedule();
-  const windowCopy = sch.mode==="duration"
-    ? `Collecting runs for ${Math.max(1, Number(sch.durationDays)||30)} days from today.`
-    : sch.mode==="range" && sch.endAt
-      ? `Collecting runs through ${day(sch.endAt)}.`
-      : "Collecting stays ongoing.";
+  const windowCopy = sch.mode==="range" && sch.endAt
+    ? `Collecting runs through ${day(sch.endAt)}.`
+    : "Collecting stays ongoing.";
   const body = block && block.code==="taken"
     ? `<div class="fw-alert fw-alert--warning" role="status">
         <span class="fw-alert__icon">${I.alert(20)}</span>
@@ -6610,7 +6479,7 @@ function confirmStartSurvey(){
   s.triggerId = surveyPriorTriggerId(s);
   s.status = "Live";
   s.stoppedAt = null;
-  s.endsAt = sch.mode==="duration" ? resolveEndsAt(sch, NOW) : resolveEndsAt(sch, s.publishedAt || NOW);
+  s.endsAt = resolveEndsAt(sch, s.publishedAt || NOW);
   s.updated = NOW;
   state.startSurvey = null;
   toast(s.endsAt ? `Survey is live again through ${day(s.endsAt)}.` : "Survey is live again.", true);
@@ -6704,7 +6573,6 @@ function selectBuilderSection(id){
   if(state.suppressQClick || state.dragQId) return;
   if(state.previewQId===id) return;
   state.triggerSelectOpen = false;
-  state.scheduleDurationOpen = false;
   state.previewQId = id;
   render();
 }
@@ -7961,7 +7829,6 @@ function bvSyncSurvey(s, qs){
 function bvScheduleOk(s){
   const sch = s.schedule || defaultSchedule();
   if(sch.mode==="ongoing") return true;
-  if(sch.mode==="duration") return Number(sch.durationDays)>0;
   if(sch.mode==="range") return !!sch.endAt;
   return false;
 }
@@ -7988,7 +7855,6 @@ function bvGo(tab){
   state.bvAddOpen = false;
   state.bvInsertAt = null;
   state.triggerSelectOpen = false;
-  state.scheduleDurationOpen = false;
   render();
 }
 
@@ -8092,7 +7958,7 @@ function bvTriggerCard(s){
     return `<section class="fw-card bv-setup-card" aria-labelledby="bv-trig-h">
       <div class="bv-card-head">
         <div class="bv-card-copy">
-          <h2 class="t-h4" id="bv-trig-h">Trigger</h2>
+          <h2 class="t-h4" id="bv-trig-h">2. Trigger</h2>
           <p class="t-subtle dim">Which FirstWatch trigger sends this survey.</p>
         </div>
         ${activeId
@@ -8106,7 +7972,7 @@ function bvTriggerCard(s){
   return `<section class="fw-card bv-setup-card" aria-labelledby="bv-trig-h">
     <div class="bv-card-head">
       <div class="bv-card-copy">
-        <h2 class="t-h4" id="bv-trig-h">Trigger</h2>
+        <h2 class="t-h4" id="bv-trig-h">2. Trigger</h2>
         <p class="t-subtle dim">Which FirstWatch trigger sends this survey.</p>
       </div>
       ${bvStatus(ok)}
@@ -8125,7 +7991,7 @@ function bvScheduleCard(s){
   return `<section class="fw-card bv-setup-card" aria-labelledby="bv-sch-h">
     <div class="bv-card-head">
       <div class="bv-card-copy">
-        <h2 class="t-h4" id="bv-sch-h">Schedule</h2>
+        <h2 class="t-h4" id="bv-sch-h">1. Schedule</h2>
         <p class="t-subtle dim">How long it collects responses after publish.</p>
       </div>
       ${locked
@@ -8143,7 +8009,7 @@ function bvStatus(ok){
     : `<span class="fw-badge fw-badge--outline bv-status">Required</span>`;
 }
 function bvSetupGrid(s){
-  return `<div class="bv-setup-grid">${bvTriggerCard(s)}${bvScheduleCard(s)}</div>`;
+  return `<div class="bv-setup-grid">${bvScheduleCard(s)}${bvTriggerCard(s)}</div>`;
 }
 function bvIntroBlock(s, opts={}){
   const locked = isSurveyLocked(s);
@@ -9808,7 +9674,6 @@ window.addEventListener("hashchange", ()=>{
   state.triggerSelectOpen = false;
   state.triggerSelectQuery = "";
   state.triggerSelectShowUsed = false;
-  state.scheduleDurationOpen = false;
   state.responseLimit = RESPONSE_PAGE;
   state.navOpen = false;
   state.scrollPreserve = null;
@@ -9831,7 +9696,6 @@ window.addEventListener("keydown", e=>{
   if(e.key!=="Escape") return;
   if(document.querySelector(".p-lang .fw-select.is-open")){ pLangClose(); return; }
   if(state.triggerSelectOpen){ state.triggerSelectOpen = false; triggerSelectPaint(); return; }
-  if(state.scheduleDurationOpen){ state.scheduleDurationOpen = false; scheduleDurationPaint(); return; }
   if(state.overviewScopeOpen || state.overviewTagOpen || state.overviewPeriodOpen){
     ovxCloseMenus(); render(); return;
   }
@@ -9864,10 +9728,6 @@ window.addEventListener("mousedown", e=>{
   if(state.triggerSelectOpen && !e.target.closest(".trigger-select")){
     state.triggerSelectOpen = false;
     triggerSelectPaint(false);
-  }
-  if(state.scheduleDurationOpen && !e.target.closest(".schedule-duration-select")){
-    state.scheduleDurationOpen = false;
-    scheduleDurationPaint(false);
   }
   if((state.overviewPeriodOpen || state.overviewScopeOpen || state.overviewTagOpen)
     && !e.target.closest(".ov-period-wrap") && !e.target.closest(".ovx-select")){
