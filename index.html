@@ -5062,6 +5062,7 @@ function triggerSelectModel(surveyId){
   const inUseMatched = inUseAll.filter(t=>triggerMatchesQuery(t, q));
   const includeInUse = !!state.triggerSelectShowUsed || !!q;
   const inUseShown = includeInUse ? inUseMatched : [];
+  const inUseFirst = !!state.triggerSelectShowUsed;
   return {
     q,
     available: availableShown,
@@ -5069,7 +5070,8 @@ function triggerSelectModel(surveyId){
     inUseTotal: inUseAll.length,
     inUseMatched: inUseMatched.length,
     includeInUse,
-    rows: availableShown.concat(inUseShown)
+    inUseFirst,
+    rows: inUseFirst ? inUseShown.concat(availableShown) : availableShown.concat(inUseShown)
   };
 }
 function triggerSelectFiltered(){
@@ -5886,12 +5888,13 @@ function triggerSelectOptHtml(model, selected, active, surveyId){
       ${on?I.check(16):""}
     </div>`;
   };
-  let html = available.map(renderRow).join("");
-  if(inUse.length){
-    html += `<div class="trigger-select-section" aria-hidden="true">In use</div>`;
-    html += inUse.map(renderRow).join("");
-  }
-  return html;
+  const inUseBlock = inUse.length
+    ? `<div class="trigger-select-section" aria-hidden="true">In use</div>${inUse.map(renderRow).join("")}`
+    : "";
+  const availableBlock = available.map(renderRow).join("");
+  return model.inUseFirst
+    ? inUseBlock + availableBlock
+    : availableBlock + inUseBlock;
 }
 function triggerSelectHintHtml(model){
   if(!model.q || state.triggerSelectShowUsed || !model.inUseMatched) return "";
